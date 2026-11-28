@@ -25,19 +25,23 @@ h1{font-size:2rem;margin-bottom:5px}
 .connection-info{position:absolute;top:20px;right:20px;background:rgba(255,255,255,.2);
   padding:8px 15px;border-radius:20px;font-size:.9rem}
 .test-area{padding:30px}
-.server-info{background:var(--light);padding:15px;border-radius:10px;margin-bottom:20px;
-  display:flex;justify-content:space-between;align-items:center;gap:10px}
-.server-name{font-weight:600}
-.server-location{color:var(--secondary);font-size:.9rem}
+.server-panel{background:var(--light);padding:15px;border-radius:10px;margin-bottom:20px}
+.server-row{display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap}
+.server-label{font-weight:600;margin-bottom:6px}
+.server-select{flex:1;min-width:220px;padding:10px 12px;border-radius:8px;
+  border:1px solid var(--border);background:var(--card);color:var(--text);font-size:.95rem}
+.server-select:disabled{opacity:.6}
+.server-status{font-size:.85rem;color:var(--secondary);margin-top:8px}
+.server-status.ok{color:var(--success)}
+.server-status.fail{color:var(--danger)}
+.btn-small{padding:8px 14px;border-radius:8px;font-size:.85rem;font-weight:600}
 .test-controls{display:flex;justify-content:center;margin-bottom:30px;gap:15px;flex-wrap:wrap}
 .btn{padding:12px 25px;border:none;border-radius:50px;font-size:1rem;font-weight:600;
-  cursor:pointer;transition:all .3s ease;display:flex;align-items:center;justify-content:center}
-.btn-primary{background:var(--primary);color:#fff;box-shadow:0 4px 15px rgba(74,110,224,.3)}
+  cursor:pointer;transition:all .3s ease;display:flex;align-items:center;justify-content:center;background:var(--secondary);color:#fff}
+.btn-primary{background:var(--primary);box-shadow:0 4px 15px rgba(74,110,224,.3)}
 .btn-primary:hover:not(:disabled){background:#3a5ed0;transform:translateY(-2px)}
-.btn-primary:disabled{background:var(--secondary);cursor:not-allowed;transform:none;box-shadow:none}
-.btn-secondary{background:var(--secondary);color:#fff}
+.btn:disabled{background:var(--secondary);cursor:not-allowed;transform:none;box-shadow:none;opacity:.7}
 .btn-secondary:hover:not(:disabled){background:#5a6268}
-.btn-secondary:disabled{opacity:.5;cursor:not-allowed}
 .btn-icon{margin-right:8px}
 .results{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-bottom:30px}
 .result-card{background:var(--light);border-radius:10px;padding:25px;text-align:center;
@@ -60,12 +64,12 @@ h1{font-size:2rem;margin-bottom:5px}
 .history-item:hover{background:var(--light)}
 .history-date{font-size:.85rem;color:var(--secondary)}
 .history-results{display:flex;gap:20px;flex-wrap:wrap}
-.history-result{font-size:.85rem;display:flex;align-items:center}
+.history-result{font-size:.85rem}
 .history-ping{color:var(--info)}
 .history-download{color:var(--success)}
 .history-upload{color:var(--warning)}
 .empty-history{text-align:center;padding:30px;color:var(--secondary);font-style:italic}
-.spinner{display:inline-block;width:20px;height:20px;border:3px solid rgba(255,255,255,.3);
+.spinner{display:inline-block;width:18px;height:18px;border:3px solid rgba(255,255,255,.3);
   border-radius:50%;border-top-color:#fff;animation:spin 1s ease-in-out infinite;margin-right:8px}
 @keyframes spin{to{transform:rotate(360deg)}}
 .error-message{background:#ffe6e6;color:var(--danger);padding:15px;border-radius:10px;
@@ -75,7 +79,7 @@ h1{font-size:2rem;margin-bottom:5px}
 @media (max-width:768px){
   .results{grid-template-columns:1fr;gap:15px}
   .history-results{flex-direction:column;gap:5px}
-  .server-info{flex-direction:column;align-items:flex-start}
+  .server-row{flex-direction:column;align-items:stretch}
   .connection-info{position:static;margin-top:15px;display:inline-block}
 }
 </style>
@@ -94,12 +98,17 @@ h1{font-size:2rem;margin-bottom:5px}
       <button class="retry-btn" id="retryBtn">Thử lại</button>
     </div>
 
-    <div class="server-info">
-      <div>
-        <div class="server-name" id="serverName">Đang tìm server gần nhất...</div>
-        <div class="server-location" id="serverLocation"></div>
+    <div class="server-panel">
+      <div class="server-row">
+        <div style="flex:1">
+          <div class="server-label">Chọn server kiểm tra</div>
+          <select id="serverSelect" class="server-select" disabled>
+            <option value="">Đang tìm server khả dụng...</option>
+          </select>
+          <div id="serverStatus" class="server-status">Chưa kiểm tra</div>
+        </div>
+        <button id="rescanBtn" class="btn btn-small" disabled>Quét lại</button>
       </div>
-      <div id="serverDistance">-- km</div>
     </div>
 
     <div class="test-controls">
@@ -144,7 +153,7 @@ h1{font-size:2rem;margin-bottom:5px}
     <div class="history">
       <div class="history-title">
         <span>Lịch sử kiểm tra</span>
-        <button id="clearHistory" class="btn btn-secondary" style="padding:5px 10px;font-size:.8rem">Xóa lịch sử</button>
+        <button id="clearHistory" class="btn btn-small" style="background:var(--secondary)">Xóa lịch sử</button>
       </div>
       <div class="history-list" id="historyList"></div>
     </div>
@@ -155,122 +164,211 @@ h1{font-size:2rem;margin-bottom:5px}
 (() => {
 'use strict';
 
-// ===== State =====
+// ======================= STATE =======================
 let testInProgress = false;
 let testHistory = [];
-let currentServer = null;
+let selectedServer = null;
+let servers = [];           // tất cả server (kèm trạng thái)
 let abortController = null;
 
-// ===== DOM =====
+// ======================= DOM =======================
 const $ = id => document.getElementById(id);
 const startTestBtn = $('startTest'), stopTestBtn = $('stopTest');
+const serverSelect = $('serverSelect'), serverStatus = $('serverStatus'), rescanBtn = $('rescanBtn');
 const pingValue = $('pingValue'), downloadValue = $('downloadValue'), uploadValue = $('uploadValue');
 const jitterValue = $('jitterValue');
 const progressText = $('progressText'), progressFill = $('progressFill');
 const progressStatus = $('progressStatus'), progressSpeed = $('progressSpeed');
 const historyList = $('historyList'), clearHistoryBtn = $('clearHistory');
 const connectionType = $('connectionType');
-const serverName = $('serverName'), serverLocation = $('serverLocation'), serverDistance = $('serverDistance');
 const pingCard = $('pingCard'), downloadCard = $('downloadCard'), uploadCard = $('uploadCard');
 const errorMessage = $('errorMessage'), errorText = $('errorText'), retryBtn = $('retryBtn');
 
-// Server dự phòng (Cloudflare/hoạt động không CORS)
-const backupServers = [
-  { sponsor: 'Cloudflare', name: 'Global CDN', country: 'Auto', distance: 0,
+// ======================= SERVER POOL =======================
+// Mỗi server: download URL (đo được content-length), upload URL (chấp nhận POST)
+// probe: URL dùng để kiểm tra khả dụng (nhỏ, nhanh)
+const SERVER_POOL = [
+  {
+    id: 'cloudflare',
+    label: 'Cloudflare (Global CDN)',
     download: 'https://speed.cloudflare.com/__down?bytes=10000000',
-    upload:   'https://speed.cloudflare.com/__up' },
-  { sponsor: 'Hetzner', name: 'Frankfurt', country: 'Germany', distance: 0,
+    upload:   'https://speed.cloudflare.com/__up',
+    probe:    'https://speed.cloudflare.com/__down?bytes=1'
+  },
+  {
+    id: 'hetzner-de',
+    label: 'Hetzner (Frankfurt, DE)',
     download: 'https://speed.hetzner.de/10MB.bin',
-    upload:   'https://httpbin.org/post' }
+    upload:   'https://httpbin.org/post',
+    probe:    'https://speed.hetzner.de/100KB.bin'
+  },
+  {
+    id: 'thinkbroadband-uk',
+    label: 'ThinkBroadband (UK)',
+    download: 'https://ipv4.download.thinkbroadband.com/10MB.zip',
+    upload:   'https://postman-echo.com/post',
+    probe:    'https://ipv4.download.thinkbroadband.com/1MB.zip'
+  },
+  {
+    id: 'ovh-fr',
+    label: 'OVH (Roubaix, FR)',
+    download: 'https://rbx.proof.ovh.net/files/10Mb.dat',
+    upload:   'https://httpbin.org/post',
+    probe:    'https://rbx.proof.ovh.net/files/1Mb.dat'
+  },
+  {
+    id: 'httpbin',
+    label: 'httpbin (Upload only)',
+    download: 'https://speed.cloudflare.com/__down?bytes=5000000',
+    upload:   'https://httpbin.org/post',
+    probe:    'https://httpbin.org/get'
+  },
+  {
+    id: 'postman-echo',
+    label: 'Postman Echo (Upload only)',
+    download: 'https://speed.hetzner.de/5MB.bin',
+    upload:   'https://postman-echo.com/post',
+    probe:    'https://postman-echo.com/get'
+  }
 ];
 
-// ===== Utilities =====
-function safeLocalStorageGet(key){
-  try { return localStorage.getItem(key); } catch { return null; }
-}
-function safeLocalStorageSet(key, val){
-  try { localStorage.setItem(key, val); } catch {}
-}
-function safeLocalStorageRemove(key){
-  try { localStorage.removeItem(key); } catch {}
-}
-
-// Đo thời gian theo ms
+// ======================= UTILS =======================
 const now = () => performance.now();
+const escapeHtml = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const safeGet = k => { try { return localStorage.getItem(k); } catch { return null; } };
+const safeSet = (k,v) => { try { localStorage.setItem(k,v); } catch {} };
+const safeDel = k => { try { localStorage.removeItem(k); } catch {} };
 
-// ===== Init =====
+// ======================= INIT =======================
 function initApp(){
   loadHistory();
   renderHistory();
   startTestBtn.addEventListener('click', startTest);
   stopTestBtn.addEventListener('click', stopTest);
   clearHistoryBtn.addEventListener('click', clearHistory);
-  retryBtn.addEventListener('click', retryServerConnection);
+  retryBtn.addEventListener('click', () => { hideError(); scanAllServers(); });
+  rescanBtn.addEventListener('click', scanAllServers);
+  serverSelect.addEventListener('change', onServerChange);
   detectConnectionType();
-  findNearestServer();
+  scanAllServers();
 }
 
-// ===== Connection type =====
 function detectConnectionType(){
   const c = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
-  if (!c) { connectionType.textContent = 'Không xác định'; return; }
-  const type = c.effectiveType || '';
-  const map = { 'slow-2g':'2G yếu', '2g':'2G', '3g':'3G', '4g':'4G' };
-  connectionType.textContent = map[type] || (c.type === 'wifi' ? 'WiFi' : (type || 'Không xác định'));
+  if (!c){ connectionType.textContent = 'Không xác định'; return; }
+  const t = c.effectiveType || '';
+  const map = { 'slow-2g':'2G yếu','2g':'2G','3g':'3G','4g':'4G' };
+  connectionType.textContent = map[t] || (c.type === 'wifi' ? 'WiFi' : (t || 'Không xác định'));
 }
 
-// ===== Server discovery =====
-function findNearestServer(){
-  serverName.textContent = 'Đang tìm server...';
-  // Speedtest.net API thường bị CORS → dùng backup luôn nhưng vẫn thử
-  fetch('https://www.speedtest.net/api/js/servers?engine=js&limit=5', { mode:'cors' })
-    .then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-    .then(list => {
-      if (Array.isArray(list) && list.length){
-        const s = list[0];
-        currentServer = {
-          sponsor: s.sponsor || 'Speedtest',
-          name: s.name || '', country: s.country || '',
-          distance: s.distance || 0,
-          download: backupServers[0].download,
-          upload: backupServers[0].upload
-        };
-        updateServerInfo(); hideError();
-      } else throw new Error('Empty list');
-    })
-    .catch(() => useBackupServer());
-}
-function useBackupServer(){
-  currentServer = backupServers[0];
-  updateServerInfo();
-  showError('Đang dùng server dự phòng (Cloudflare). Kết quả mang tính tham khảo.');
-}
-function updateServerInfo(){
-  if (!currentServer) return;
-  serverName.textContent = currentServer.sponsor;
-  serverLocation.textContent = [currentServer.name, currentServer.country].filter(Boolean).join(', ');
-  serverDistance.textContent = currentServer.distance > 0
-    ? Math.round(currentServer.distance) + ' km' : 'Gần nhất';
+// ======================= SERVER SCAN =======================
+// Fetch tất cả server song song, giữ những server phản hồi OK
+async function scanAllServers(){
+  if (testInProgress) return;
+  rescanBtn.disabled = true;
+  serverSelect.disabled = true;
+  serverSelect.innerHTML = '<option value="">Đang quét tất cả server...</option>';
+  serverStatus.className = 'server-status';
+  serverStatus.textContent = 'Đang kiểm tra ' + SERVER_POOL.length + ' server song song...';
+
+  const results = await Promise.all(SERVER_POOL.map(probeServer));
+  servers = results;
+
+  const ok = results.filter(s => s.ok);
+  const fail = results.filter(s => !s.ok);
+
+  serverSelect.innerHTML = '';
+  if (ok.length === 0){
+    serverSelect.innerHTML = '<option value="">Không có server nào khả dụng</option>';
+    serverStatus.className = 'server-status fail';
+    serverStatus.textContent = 'Tất cả ' + SERVER_POOL.length + ' server đều không phản hồi. Kiểm tra kết nối mạng.';
+    showError('Không thể kết nối tới bất kỳ server đo tốc độ nào. Có thể mạng của bạn chặn các endpoint này.');
+    rescanBtn.disabled = false;
+    return;
+  }
+
+  hideError();
+  // Thêm option cho từng server OK
+  ok.forEach(s => {
+    const opt = document.createElement('option');
+    opt.value = s.id;
+    opt.textContent = `${s.label} — ${s.latency} ms`;
+    serverSelect.appendChild(opt);
+  });
+
+  // Chọn server có latency thấp nhất
+  ok.sort((a,b) => a.latency - b.latency);
+  serverSelect.value = ok[0].id;
+  selectedServer = ok[0];
+
+  serverStatus.className = 'server-status ok';
+  const failIds = fail.map(s => s.label).join(', ');
+  serverStatus.textContent =
+    `Khả dụng ${ok.length}/${SERVER_POOL.length} server. Đã chọn: ${ok[0].label}` +
+    (fail.length ? ` · Không khả dụng: ${failIds}` : '');
+
+  serverSelect.disabled = false;
+  rescanBtn.disabled = false;
 }
 
-// ===== Error UI =====
+// Kiểm tra 1 server: fetch probe, đo latency, timeout 8s
+function probeServer(srv){
+  return new Promise(resolve => {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 8000);
+    const t0 = now();
+    fetch(srv.probe + (srv.probe.includes('?') ? '&' : '?') + 'probe=' + Date.now(), {
+      method: 'GET', cache: 'no-store', mode: 'cors', signal: ctrl.signal
+    }).then(r => {
+      clearTimeout(timer);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const latency = Math.round(now() - t0);
+      resolve({ ...srv, ok: true, latency });
+    }).catch(err => {
+      clearTimeout(timer);
+      resolve({ ...srv, ok: false, latency: Infinity, error: err.message });
+    });
+  });
+}
+
+function onServerChange(){
+  const id = serverSelect.value;
+  selectedServer = servers.find(s => s.id === id) || null;
+  if (selectedServer){
+    serverStatus.className = 'server-status ok';
+    serverStatus.textContent = `Đã chọn: ${selectedServer.label} (${selectedServer.latency} ms)`;
+  }
+}
+
+// ======================= ERROR UI =======================
 function showError(msg){ errorText.textContent = msg; errorMessage.style.display = 'block'; }
 function hideError(){ errorMessage.style.display = 'none'; }
-function retryServerConnection(){ hideError(); findNearestServer(); }
 
-// ===== Start / stop =====
+// ======================= START / STOP =======================
 function startTest(){
   if (testInProgress) return;
+  if (!selectedServer){
+    showError('Vui lòng chọn server trước khi kiểm tra.');
+    return;
+  }
   testInProgress = true;
   startTestBtn.disabled = true;
   stopTestBtn.disabled = false;
+  rescanBtn.disabled = true;
+  serverSelect.disabled = true;
   startTestBtn.innerHTML = '<span class="spinner"></span> Đang kiểm tra...';
   pingValue.textContent = '--'; downloadValue.textContent = '--'; uploadValue.textContent = '--';
   jitterValue.textContent = '';
   [pingCard, downloadCard, uploadCard].forEach(c => c.classList.remove('active'));
   abortController = new AbortController();
-  performSpeedTest();
+  performSpeedTest().catch(err => {
+    if (err.name === 'AbortError') return;
+    console.error(err);
+    showError('Lỗi: ' + err.message);
+    resetTestState();
+  });
 }
+
 function stopTest(){
   if (!testInProgress) return;
   if (abortController) abortController.abort();
@@ -279,57 +377,51 @@ function stopTest(){
   resetTestState();
 }
 
-// ===== Main test =====
+// ======================= MAIN TEST =======================
 async function performSpeedTest(){
-  try {
-    updateProgress(10, 'Đang kiểm tra ping...', 'Ping', '-- Mbps');
-    pingCard.classList.add('active');
-    const { ping, jitter } = await measurePing();
-    pingValue.textContent = ping;
-    jitterValue.textContent = 'Jitter: ' + jitter + ' ms';
-    pingCard.classList.remove('active');
+  const srv = selectedServer;
 
-    updateProgress(30, 'Đang kiểm tra tải xuống...', 'Download', '-- Mbps');
-    downloadCard.classList.add('active');
-    const download = await measureDownload();
-    downloadValue.textContent = download;
-    downloadCard.classList.remove('active');
+  updateProgress(10, 'Đang kiểm tra ping...', 'Ping', '-- Mbps');
+  pingCard.classList.add('active');
+  const { ping, jitter } = await measurePing(srv);
+  pingValue.textContent = ping;
+  jitterValue.textContent = 'Jitter: ' + jitter + ' ms';
+  pingCard.classList.remove('active');
 
-    updateProgress(70, 'Đang kiểm tra tải lên...', 'Upload', '-- Mbps');
-    uploadCard.classList.add('active');
-    const upload = await measureUpload();
-    uploadValue.textContent = upload;
-    uploadCard.classList.remove('active');
+  updateProgress(30, 'Đang kiểm tra tải xuống...', 'Download', '-- Mbps');
+  downloadCard.classList.add('active');
+  const download = await measureDownload(srv);
+  downloadValue.textContent = download;
+  downloadCard.classList.remove('active');
 
-    updateProgress(100, 'Hoàn thành kiểm tra!', 'Hoàn thành', '-- Mbps');
-    saveTestResult(ping, download, upload);
-    setTimeout(() => { if (testInProgress) resetTestState(); }, 1500);
-  } catch (err) {
-    if (err.name === 'AbortError') return;
-    console.error('Test error:', err);
-    showError('Lỗi kiểm tra tốc độ: ' + err.message);
-    resetTestState();
-  }
+  updateProgress(70, 'Đang kiểm tra tải lên...', 'Upload', '-- Mbps');
+  uploadCard.classList.add('active');
+  const upload = await measureUpload(srv);
+  uploadValue.textContent = upload;
+  uploadCard.classList.remove('active');
+
+  updateProgress(100, 'Hoàn thành kiểm tra!', 'Hoàn thành', '-- Mbps');
+  saveTestResult(ping, download, upload);
+  setTimeout(() => { if (testInProgress) resetTestState(); }, 1500);
 }
 
-// ===== Ping =====
-async function measurePing(){
+// ======================= PING =======================
+async function measurePing(srv){
   const signal = abortController.signal;
-  const url = 'https://speed.cloudflare.com/__down?bytes=1';
+  const url = srv.probe;
   const samples = [];
-  const rounds = 5;
-  for (let i = 0; i < rounds; i++){
+  for (let i = 0; i < 5; i++){
     const t0 = now();
     try {
-      await fetch(url + '&t=' + Date.now(), { method:'GET', cache:'no-store', signal });
+      await fetch(url + (url.includes('?') ? '&' : '?') + 'ping=' + Date.now(), {
+        method:'GET', cache:'no-store', mode:'cors', signal
+      });
       samples.push(now() - t0);
     } catch (e){
       if (e.name === 'AbortError') throw e;
-      // Bỏ qua mẫu lỗi
     }
   }
-  if (!samples.length) throw new Error('Không thể đo ping (mạng bị chặn?)');
-  // Loại 1 mẫu cao nhất và 1 mẫu thấp nhất nếu ≥ 4 mẫu
+  if (!samples.length) throw new Error('Không đo được ping tới server này');
   let arr = samples.slice().sort((a,b) => a-b);
   if (arr.length >= 4) arr = arr.slice(1, -1);
   const ping = Math.round(arr.reduce((a,b) => a+b, 0) / arr.length);
@@ -339,87 +431,76 @@ async function measurePing(){
   return { ping, jitter };
 }
 
-// ===== Download =====
-async function measureDownload(){
+// ======================= DOWNLOAD =======================
+async function measureDownload(srv){
   const signal = abortController.signal;
-  const url = (currentServer?.download || backupServers[0].download) + (currentServer?.download?.includes('?') ? '&' : '?') + 't=' + Date.now();
+  const url = srv.download + (srv.download.includes('?') ? '&' : '?') + 't=' + Date.now();
   const t0 = now();
   let loaded = 0;
-  try {
-    const res = await fetch(url, { cache:'no-store', signal });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const total = Number(res.headers.get('content-length')) || 0;
-    const reader = res.body.getReader();
-    while (true){
-      const { done, value } = await reader.read();
-      if (done) break;
-      loaded += value.byteLength;
-      const elapsed = (now() - t0) / 1000;
-      const speed = elapsed > 0 ? (loaded * 8) / (elapsed * 1e6) : 0;
-      progressSpeed.textContent = speed.toFixed(2) + ' Mbps';
-      const pct = total ? 30 + (loaded / total) * 40 : 30 + Math.min(40, elapsed * 4);
-      updateProgress(Math.min(70, pct),
-        `Đang tải xuống: ${(loaded / 1048576).toFixed(1)} MB`,
-        'Download', speed.toFixed(2) + ' Mbps');
-    }
-    const totalTime = (now() - t0) / 1000;
-    if (!totalTime) throw new Error('Thời gian tải quá ngắn');
-    return ((loaded * 8) / (totalTime * 1e6)).toFixed(2);
-  } catch (e){
-    if (e.name === 'AbortError') throw e;
-    throw new Error('Tải xuống thất bại: ' + e.message);
+  const res = await fetch(url, { cache:'no-store', mode:'cors', signal });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  const total = Number(res.headers.get('content-length')) || 0;
+  const reader = res.body.getReader();
+  while (true){
+    const { done, value } = await reader.read();
+    if (done) break;
+    loaded += value.byteLength;
+    const elapsed = (now() - t0) / 1000;
+    const speed = elapsed > 0 ? (loaded * 8) / (elapsed * 1e6) : 0;
+    progressSpeed.textContent = speed.toFixed(2) + ' Mbps';
+    const pct = total ? 30 + (loaded / total) * 40 : 30 + Math.min(40, elapsed * 4);
+    updateProgress(Math.min(70, pct),
+      `Đang tải xuống: ${(loaded / 1048576).toFixed(1)} MB`,
+      'Download', speed.toFixed(2) + ' Mbps');
   }
+  const totalTime = (now() - t0) / 1000;
+  if (!totalTime || loaded === 0) throw new Error('Không nhận được dữ liệu');
+  return ((loaded * 8) / (totalTime * 1e6)).toFixed(2);
 }
 
-// ===== Upload =====
-async function measureUpload(){
+// ======================= UPLOAD =======================
+async function measureUpload(srv){
   const signal = abortController.signal;
-  const url = (currentServer?.upload || backupServers[0].upload);
-  // Tạo payload ~2MB
+  const url = srv.upload;
   const payload = new Uint8Array(2 * 1024 * 1024);
-  crypto.getRandomValues(payload.subarray(0, 65536)); // random một phần nhỏ để tránh nén
+  crypto.getRandomValues(payload.subarray(0, 65536));
   const t0 = now();
-  try {
-    // Dùng XMLHttpRequest để có tiến trình upload
-    await new Promise((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      xhr.open('POST', url + '?t=' + Date.now(), true);
-      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-      xhr.upload.onprogress = e => {
-        if (!e.lengthComputable) return;
-        const elapsed = (now() - t0) / 1000;
-        const speed = elapsed > 0 ? (e.loaded * 8) / (elapsed * 1e6) : 0;
-        progressSpeed.textContent = speed.toFixed(2) + ' Mbps';
-        const pct = 70 + (e.loaded / e.total) * 30;
-        updateProgress(Math.min(100, pct),
-          `Đang tải lên: ${(e.loaded / 1048576).toFixed(1)} MB`,
-          'Upload', speed.toFixed(2) + ' Mbps');
-      };
-      xhr.onload = () => (xhr.status >= 200 && xhr.status < 300) ? resolve() : reject(new Error('HTTP ' + xhr.status));
-      xhr.onerror = () => reject(new Error('Network error'));
-      xhr.onabort = () => reject(Object.assign(new Error('Aborted'), { name:'AbortError' }));
-      signal.addEventListener('abort', () => xhr.abort(), { once:true });
-      xhr.send(payload);
-    });
-    const totalTime = (now() - t0) / 1000;
-    return ((payload.byteLength * 8) / (totalTime * 1e6)).toFixed(2);
-  } catch (e){
-    if (e.name === 'AbortError') throw e;
-    throw new Error('Tải lên thất bại: ' + e.message);
-  }
+  await new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url + (url.includes('?') ? '&' : '?') + 't=' + Date.now(), true);
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    xhr.upload.onprogress = e => {
+      if (!e.lengthComputable) return;
+      const elapsed = (now() - t0) / 1000;
+      const speed = elapsed > 0 ? (e.loaded * 8) / (elapsed * 1e6) : 0;
+      progressSpeed.textContent = speed.toFixed(2) + ' Mbps';
+      const pct = 70 + (e.loaded / e.total) * 30;
+      updateProgress(Math.min(100, pct),
+        `Đang tải lên: ${(e.loaded / 1048576).toFixed(1)} MB`,
+        'Upload', speed.toFixed(2) + ' Mbps');
+    };
+    xhr.onload = () => (xhr.status >= 200 && xhr.status < 300) ? resolve() : reject(new Error('HTTP ' + xhr.status));
+    xhr.onerror = () => reject(new Error('Network error'));
+    xhr.onabort = () => reject(Object.assign(new Error('Aborted'), { name:'AbortError' }));
+    signal.addEventListener('abort', () => xhr.abort(), { once:true });
+    xhr.send(payload);
+  });
+  const totalTime = (now() - t0) / 1000;
+  if (!totalTime) throw new Error('Thời gian upload quá ngắn');
+  return ((payload.byteLength * 8) / (totalTime * 1e6)).toFixed(2);
 }
 
-// ===== Reset =====
+// ======================= RESET / PROGRESS =======================
 function resetTestState(){
   testInProgress = false;
   abortController = null;
   startTestBtn.disabled = false;
   stopTestBtn.disabled = true;
+  rescanBtn.disabled = false;
+  serverSelect.disabled = false;
   startTestBtn.innerHTML = '<span class="btn-icon">▶</span> Bắt đầu kiểm tra';
   [pingCard, downloadCard, uploadCard].forEach(c => c.classList.remove('active'));
 }
-
-// ===== Progress =====
 function updateProgress(percent, text, status, speed){
   progressFill.style.width = Math.max(0, Math.min(100, percent)) + '%';
   progressText.textContent = text;
@@ -427,21 +508,21 @@ function updateProgress(percent, text, status, speed){
   progressSpeed.textContent = speed;
 }
 
-// ===== History =====
+// ======================= HISTORY =======================
 function saveTestResult(ping, download, upload){
   const result = {
     date: new Date().toLocaleString('vi-VN'),
     ping: Number(ping), download: Number(download), upload: Number(upload),
-    server: currentServer ? currentServer.sponsor : 'Local',
+    server: selectedServer ? selectedServer.label : 'Local',
     conn: connectionType.textContent
   };
   testHistory.unshift(result);
   if (testHistory.length > 10) testHistory = testHistory.slice(0, 10);
-  safeLocalStorageSet('speedTestHistory', JSON.stringify(testHistory));
+  safeSet('speedTestHistory', JSON.stringify(testHistory));
   renderHistory();
 }
 function loadHistory(){
-  const raw = safeLocalStorageGet('speedTestHistory');
+  const raw = safeGet('speedTestHistory');
   if (!raw) return;
   try { const arr = JSON.parse(raw); if (Array.isArray(arr)) testHistory = arr; } catch {}
 }
@@ -465,15 +546,12 @@ function clearHistory(){
   if (!testHistory.length) return;
   if (confirm('Bạn có chắc chắn muốn xóa toàn bộ lịch sử kiểm tra?')){
     testHistory = [];
-    safeLocalStorageRemove('speedTestHistory');
+    safeDel('speedTestHistory');
     renderHistory();
   }
 }
-function escapeHtml(s){
-  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-}
 
-// ===== Boot =====
+// ======================= BOOT =======================
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initApp);
 else initApp();
 
